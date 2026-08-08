@@ -1,0 +1,9 @@
+{
+  "name": "reporting-service-j18-v2",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": "."
+  },
+  "user": "ubuntu",
+  "install": "mvn -B -ntp clean package"
+}
