@@ -1,0 +1,6 @@
+environment_label   = "QA"
+resource_group_name = "BandhanQACoE-QA"
+key_vault_name      = "BandhanQACoE-QA"
+acr_login_server    = "bandhanqacoeqaacr.azurecr.io"
+image_tag           = "local"
+kubeconfig_path     = ""

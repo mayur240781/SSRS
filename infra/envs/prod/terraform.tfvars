@@ -1,0 +1,15 @@
+environment         = "prod"
+environment_label   = "PROD"
+location            = "centralindia"
+resource_group_name = "BandhanQACoE-PROD"
+name                = "BandhanQACoE-PROD"
+dns_prefix          = "bandhanqacoe-prod"
+node_resource_group = "BandhanQACoE-PROD-nodes"
+acr_name            = "bandhanqacoeprodacr"
+address_space       = "10.30.0.0/16"
+subnet_prefix       = "10.30.0.0/22"
+service_cidr        = "10.31.0.0/16"
+dns_service_ip      = "10.31.0.10"
+vm_size             = "Standard_B2s"
+node_count          = 1
+enable_openai       = false

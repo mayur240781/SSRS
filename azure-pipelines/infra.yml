@@ -1,0 +1,121 @@
+name: BandhanQACoE-infra
+
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - infra/**
+      - azure-pipelines/infra.yml
+      - azure-pipelines/templates/**
+
+pr:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - infra/**
+      - azure-pipelines/infra.yml
+      - azure-pipelines/templates/**
+
+parameters:
+  - name: environment
+    displayName: Environment
+    type: string
+    default: dev
+    values:
+      - dev
+      - qa
+      - prod
+  - name: action
+    displayName: Action
+    type: string
+    default: plan
+    values:
+      - plan
+      - apply
+
+variables:
+  - name: serviceConnection
+    value: BandhanQACoE
+  - ${{ if eq(parameters.environment, 'dev') }}:
+      - name: adoEnvironment
+        value: BandhanQACoE-DEV
+      - name: envDir
+        value: infra/envs/dev
+  - ${{ if eq(parameters.environment, 'qa') }}:
+      - name: adoEnvironment
+        value: BandhanQACoE-QA
+      - name: envDir
+        value: infra/envs/qa
+  - ${{ if eq(parameters.environment, 'prod') }}:
+      - name: adoEnvironment
+        value: BandhanQACoE-PROD
+      - name: envDir
+        value: infra/envs/prod
+
+stages:
+  - stage: Build
+    displayName: Plan
+    jobs:
+      - job: Plan
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+          - template: templates/install-terraform.yml
+          - bash: terraform fmt -check -recursive infra
+            displayName: terraform fmt
+          - task: AzureCLI@2
+            displayName: terraform plan
+            inputs:
+              azureSubscription: $(serviceConnection)
+              scriptType: bash
+              addSpnToEnvironment: true
+              workingDirectory: $(envDir)
+              scriptLocation: inlineScript
+              inlineScript: |
+                source $(Build.SourcesDirectory)/azure-pipelines/templates/azure-auth.sh
+                terraform init -input=false -backend-config=backend.hcl
+                terraform validate
+                terraform plan -input=false -var-file=terraform.tfvars -out=tfplan
+                terraform show -no-color tfplan > tfplan.txt
+          - publish: $(envDir)/tfplan
+            artifact: tfplan
+            displayName: Publish plan
+          - publish: $(envDir)/tfplan.txt
+            artifact: tfplan-text
+            displayName: Publish plan text
+
+  - stage: Release
+    displayName: Apply
+    dependsOn: Build
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), eq('${{ parameters.action }}', 'apply'))
+    jobs:
+      - deployment: Apply
+        pool:
+          vmImage: ubuntu-latest
+        environment: ${{ variables.adoEnvironment }}
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - download: current
+                  artifact: tfplan
+                - template: templates/install-terraform.yml
+                - task: AzureCLI@2
+                  displayName: terraform apply
+                  inputs:
+                    azureSubscription: $(serviceConnection)
+                    scriptType: bash
+                    addSpnToEnvironment: true
+                    workingDirectory: $(envDir)
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      source $(Build.SourcesDirectory)/azure-pipelines/templates/azure-auth.sh
+                      terraform init -input=false -backend-config=backend.hcl
+                      cp "$(Pipeline.Workspace)/tfplan/tfplan" tfplan
+                      terraform apply -input=false tfplan

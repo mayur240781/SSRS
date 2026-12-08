@@ -1,0 +1,15 @@
+environment         = "dev"
+environment_label   = "DEV"
+location            = "centralindia"
+resource_group_name = "BandhanQACoE-DEV"
+name                = "BandhanQACoE-DEV"
+dns_prefix          = "bandhanqacoe-dev"
+node_resource_group = "BandhanQACoE-DEV-nodes"
+acr_name            = "bandhanqacoedevacr"
+address_space       = "10.10.0.0/16"
+subnet_prefix       = "10.10.0.0/22"
+service_cidr        = "10.11.0.0/16"
+dns_service_ip      = "10.11.0.10"
+vm_size             = "Standard_B2s"
+node_count          = 1
+enable_openai       = false

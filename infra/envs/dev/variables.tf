@@ -1,0 +1,73 @@
+variable "environment" {
+  type = string
+}
+
+variable "environment_label" {
+  type = string
+}
+
+variable "location" {
+  type    = string
+  default = "centralindia"
+}
+
+variable "resource_group_name" {
+  type = string
+}
+
+variable "name" {
+  type = string
+}
+
+variable "dns_prefix" {
+  type = string
+}
+
+variable "node_resource_group" {
+  type = string
+}
+
+variable "acr_name" {
+  type = string
+}
+
+variable "address_space" {
+  type = string
+}
+
+variable "subnet_prefix" {
+  type = string
+}
+
+variable "service_cidr" {
+  type = string
+}
+
+variable "dns_service_ip" {
+  type = string
+}
+
+variable "vm_size" {
+  type    = string
+  default = "Standard_B2s"
+}
+
+variable "node_count" {
+  type    = number
+  default = 1
+}
+
+variable "enable_openai" {
+  type    = bool
+  default = false
+}
+
+variable "openai_model_name" {
+  type    = string
+  default = "gpt-4o-mini"
+}
+
+variable "openai_model_version" {
+  type    = string
+  default = "2024-07-18"
+}

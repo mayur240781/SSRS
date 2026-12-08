@@ -1,0 +1,13 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+destroy.tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+kubeconfig
+app/**/bin/
+app/**/obj/

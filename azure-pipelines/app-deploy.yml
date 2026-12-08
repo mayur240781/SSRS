@@ -1,0 +1,162 @@
+name: BandhanQACoE-app
+
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - app/**
+      - infra/apps/**
+      - infra/modules/workloads/**
+      - azure-pipelines/app-deploy.yml
+
+pr:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - app/**
+      - infra/modules/workloads/**
+      - azure-pipelines/app-deploy.yml
+
+parameters:
+  - name: environment
+    displayName: Environment
+    type: string
+    default: dev
+    values:
+      - dev
+      - qa
+      - prod
+
+variables:
+  - name: serviceConnection
+    value: BandhanQACoE
+  - name: imageName
+    value: bandhan-qacoe-api
+  - ${{ if eq(parameters.environment, 'dev') }}:
+      - name: adoEnvironment
+        value: BandhanQACoE-DEV
+      - name: resourceGroup
+        value: BandhanQACoE-DEV
+      - name: clusterName
+        value: BandhanQACoE-DEV
+      - name: acrName
+        value: bandhanqacoedevacr
+      - name: storageAccount
+        value: bandhanqacoedevst
+      - name: appDir
+        value: infra/apps/dev
+  - ${{ if eq(parameters.environment, 'qa') }}:
+      - name: adoEnvironment
+        value: BandhanQACoE-QA
+      - name: resourceGroup
+        value: BandhanQACoE-QA
+      - name: clusterName
+        value: BandhanQACoE-QA
+      - name: acrName
+        value: bandhanqacoeqaacr
+      - name: storageAccount
+        value: bandhanqacoeqast
+      - name: appDir
+        value: infra/apps/qa
+  - ${{ if eq(parameters.environment, 'prod') }}:
+      - name: adoEnvironment
+        value: BandhanQACoE-PROD
+      - name: resourceGroup
+        value: BandhanQACoE-PROD
+      - name: clusterName
+        value: BandhanQACoE-PROD
+      - name: acrName
+        value: bandhanqacoeprodacr
+      - name: storageAccount
+        value: bandhanqacoeprodst
+      - name: appDir
+        value: infra/apps/prod
+
+stages:
+  - stage: Build
+    displayName: Build image
+    jobs:
+      - job: Docker
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+          - bash: docker build -t $(imageName):$(Build.BuildId) -f app/Dockerfile app
+            displayName: docker build
+
+  - stage: Deploy
+    displayName: Push and deploy
+    dependsOn: Build
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: Release
+        pool:
+          vmImage: ubuntu-latest
+        environment: ${{ variables.adoEnvironment }}
+        timeoutInMinutes: 60
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - template: templates/install-terraform.yml
+                - bash: docker build -t $(imageName):$(Build.BuildId) -f app/Dockerfile app
+                  displayName: docker build
+                - task: AzureCLI@2
+                  displayName: Push image and terraform apply
+                  inputs:
+                    azureSubscription: $(serviceConnection)
+                    scriptType: bash
+                    addSpnToEnvironment: true
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      source $(Build.SourcesDirectory)/azure-pipelines/templates/azure-auth.sh
+                      set -euo pipefail
+                      acr="$(acrName)"
+                      tag="$(Build.BuildId)"
+                      image="${acr}.azurecr.io/$(imageName):${tag}"
+                      az acr login --name "$acr"
+                      docker tag "$(imageName):${tag}" "$image"
+                      docker push "$image"
+
+                      kube="$(Pipeline.Workspace)/kubeconfig"
+                      az aks install-cli
+                      az aks get-credentials \
+                        --resource-group "$(resourceGroup)" \
+                        --name "$(clusterName)" \
+                        --admin \
+                        --overwrite-existing \
+                        --file "$kube"
+
+                      cd "$(appDir)"
+                      terraform init -input=false -backend-config=backend.hcl
+                      terraform plan -input=false \
+                        -var-file=terraform.tfvars \
+                        -var "image_tag=${tag}" \
+                        -var "kubeconfig_path=${kube}" \
+                        -out=tfplan
+                      terraform show -no-color tfplan
+                      terraform apply -input=false tfplan
+
+                      export KUBECONFIG="$kube"
+                      kubectl -n bandhan-qacoe rollout status deployment/postgres --timeout=300s
+                      kubectl -n bandhan-qacoe rollout status deployment/bandhan-qacoe-api --timeout=300s
+                      kubectl -n bandhan-qacoe delete pod healthcheck --ignore-not-found
+                      kubectl -n bandhan-qacoe run healthcheck --restart=Never --image=busybox:1.36 -- wget -qO- http://bandhan-qacoe-api/health
+                      set +e
+                      kubectl -n bandhan-qacoe wait --for=jsonpath='{.status.phase}'=Succeeded pod/healthcheck --timeout=180s
+                      health_status=$?
+                      set -e
+                      kubectl -n bandhan-qacoe logs healthcheck | tee "$(Pipeline.Workspace)/health.txt"
+                      az storage blob upload \
+                        --account-name "$(storageAccount)" \
+                        --container-name evidence \
+                        --name "health-${tag}.txt" \
+                        --file "$(Pipeline.Workspace)/health.txt" \
+                        --auth-mode login \
+                        --overwrite
+                      exit "$health_status"

@@ -1,0 +1,12 @@
+steps:
+  - bash: |
+      set -euo pipefail
+      version="${TERRAFORM_VERSION:-1.9.8}"
+      mkdir -p "$HOME/bin"
+      if ! "$HOME/bin/terraform" version 2>/dev/null | grep -q "Terraform v${version}"; then
+        curl -fsSL -o /tmp/terraform.zip "https://releases.hashicorp.com/terraform/${version}/terraform_${version}_linux_amd64.zip"
+        unzip -qo /tmp/terraform.zip -d "$HOME/bin"
+      fi
+      echo "##vso[task.prependpath]$HOME/bin"
+      terraform version
+    displayName: Install Terraform
