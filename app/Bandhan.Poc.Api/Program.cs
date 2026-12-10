@@ -146,8 +146,11 @@ app.MapGet("/api/test/log", (ILogger<Program> logger) =>
 
 app.MapGet("/api/test/error", (ILogger<Program> logger) =>
 {
-    logger.LogError("Observability test error raised for {Scenario}", "OBS-005");
-    throw new InvalidOperationException("Simulated failure for observability testing.");
+    // Logged rather than thrown: an unhandled exception would clear the X-Correlation-ID header.
+    // Azure Monitor records the logged exception in AppExceptions under the request's operation ID.
+    var exception = new InvalidOperationException("Simulated failure for observability testing.");
+    logger.LogError(exception, "Observability test error raised for {Scenario}", "OBS-002");
+    return Results.Problem(exception.Message, statusCode: StatusCodes.Status500InternalServerError);
 });
 
 app.MapGet("/api/test/slow", async (int? ms) =>
