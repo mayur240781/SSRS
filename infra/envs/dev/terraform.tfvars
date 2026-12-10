@@ -10,6 +10,6 @@ address_space       = "10.10.0.0/16"
 subnet_prefix       = "10.10.0.0/22"
 service_cidr        = "10.11.0.0/16"
 dns_service_ip      = "10.11.0.10"
-vm_size             = "Standard_B2s"
+vm_size             = "Standard_D2s_v5"
 node_count          = 1
 enable_openai       = false
