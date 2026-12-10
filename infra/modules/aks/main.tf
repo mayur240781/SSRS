@@ -1,22 +1,3 @@
-resource "azurerm_user_assigned_identity" "aks" {
-  name                = "${var.name}-aks"
-  location            = var.location
-  resource_group_name = var.resource_group_name
-  tags                = var.tags
-}
-
-resource "azurerm_role_assignment" "network" {
-  scope                            = var.resource_group_id
-  role_definition_name             = "Network Contributor"
-  principal_id                     = azurerm_user_assigned_identity.aks.principal_id
-  skip_service_principal_aad_check = true
-}
-
-resource "time_sleep" "network_rbac" {
-  depends_on      = [azurerm_role_assignment.network]
-  create_duration = "60s"
-}
-
 resource "azurerm_kubernetes_cluster" "this" {
   name                = var.name
   location            = var.location
@@ -34,13 +15,12 @@ resource "azurerm_kubernetes_cluster" "this" {
     os_disk_size_gb      = 32
     os_disk_type         = "Managed"
     type                 = "VirtualMachineScaleSets"
-    max_pods             = 30
+    max_pods             = 60
     auto_scaling_enabled = false
   }
 
   identity {
-    type         = "UserAssigned"
-    identity_ids = [azurerm_user_assigned_identity.aks.id]
+    type = "SystemAssigned"
   }
 
   network_profile {
@@ -59,9 +39,26 @@ resource "azurerm_kubernetes_cluster" "this" {
     tenant_id          = var.tenant_id
   }
 
-  local_account_disabled    = false
+  # People and pipelines sign in with Entra ID; Flux deploys from inside the cluster.
+  local_account_disabled    = true
   oidc_issuer_enabled       = true
   workload_identity_enabled = true
 
-  depends_on = [time_sleep.network_rbac]
+  key_vault_secrets_provider {
+    secret_rotation_enabled = true
+  }
+
+  oms_agent {
+    log_analytics_workspace_id      = var.log_analytics_workspace_id
+    msi_auth_for_monitoring_enabled = true
+  }
+
+  monitor_metrics {}
+}
+
+resource "azurerm_role_assignment" "network" {
+  scope                            = var.subnet_id
+  role_definition_name             = "Network Contributor"
+  principal_id                     = azurerm_kubernetes_cluster.this.identity[0].principal_id
+  skip_service_principal_aad_check = true
 }

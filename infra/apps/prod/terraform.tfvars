@@ -1,6 +1,0 @@
-environment_label   = "PROD"
-resource_group_name = "BandhanQACoE-PROD"
-key_vault_name      = "BandhanQACoE-PROD"
-acr_login_server    = "bandhanqacoeprodacr.azurecr.io"
-image_tag           = "local"
-kubeconfig_path     = ""

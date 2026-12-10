@@ -22,6 +22,14 @@ output "node_resource_group" {
   value = module.aks.node_resource_group
 }
 
+output "service_bus_namespace" {
+  value = module.servicebus.namespace_fqdn
+}
+
+output "app_client_id" {
+  value = module.identities.app_client_id
+}
+
 output "openai_endpoint" {
   value = try(module.openai[0].endpoint, null)
 }

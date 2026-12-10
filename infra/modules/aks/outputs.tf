@@ -13,3 +13,7 @@ output "kubelet_object_id" {
 output "node_resource_group" {
   value = azurerm_kubernetes_cluster.this.node_resource_group
 }
+
+output "oidc_issuer_url" {
+  value = azurerm_kubernetes_cluster.this.oidc_issuer_url
+}

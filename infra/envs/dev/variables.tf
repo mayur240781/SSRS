@@ -57,6 +57,22 @@ variable "node_count" {
   default = 1
 }
 
+variable "alert_emails" {
+  description = "On-call email addresses and the Teams channel email address."
+  type        = list(string)
+  default     = []
+}
+
+variable "gitops_repository_url" {
+  type    = string
+  default = "https://github.com/mayur240781/SSRS"
+}
+
+variable "gitops_branch" {
+  type    = string
+  default = "main"
+}
+
 variable "enable_openai" {
   type    = bool
   default = false

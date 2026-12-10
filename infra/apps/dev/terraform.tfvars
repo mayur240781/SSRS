@@ -1,6 +1,0 @@
-environment_label   = "DEV"
-resource_group_name = "BandhanQACoE-DEV"
-key_vault_name      = "BandhanQACoE-DEV"
-acr_login_server    = "bandhanqacoedevacr.azurecr.io"
-image_tag           = "local"
-kubeconfig_path     = ""

@@ -35,12 +35,6 @@ resource "azurerm_storage_container" "tfstate" {
   container_access_type = "private"
 }
 
-resource "azurerm_storage_container" "tfstate_apps" {
-  name                  = "tfstate-apps"
-  storage_account_id    = azurerm_storage_account.this.id
-  container_access_type = "private"
-}
-
 resource "azurerm_storage_container" "evidence" {
   name                  = "evidence"
   storage_account_id    = azurerm_storage_account.this.id

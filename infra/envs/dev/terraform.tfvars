@@ -13,3 +13,4 @@ dns_service_ip      = "10.11.0.10"
 vm_size             = "Standard_D2s_v5"
 node_count          = 1
 enable_openai       = false
+alert_emails        = []
