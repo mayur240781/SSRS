@@ -1,6 +1,36 @@
+using System.Diagnostics;
+using Azure.Identity;
+using Azure.Messaging.ServiceBus;
+using Azure.Monitor.OpenTelemetry.AspNetCore;
+using Bandhan.Poc.Api;
 using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Logging.AddJsonConsole(options => options.IncludeScopes = true);
+
+var credential = new DefaultAzureCredential();
+if (!string.IsNullOrWhiteSpace(builder.Configuration["APPLICATIONINSIGHTS_CONNECTION_STRING"]))
+{
+    // The Application Insights resource rejects key-only ingestion, so telemetry is sent with the workload identity.
+    builder.Services.AddOpenTelemetry().UseAzureMonitor(options => options.Credential = credential);
+}
+
+var serviceBusNamespace = builder.Configuration["SERVICEBUS_NAMESPACE"];
+var serviceBusQueue = builder.Configuration["SERVICEBUS_QUEUE"] ?? "customer-events";
+ServiceBusSender? sender = null;
+if (!string.IsNullOrWhiteSpace(serviceBusNamespace))
+{
+    var serviceBusClient = new ServiceBusClient(serviceBusNamespace, credential);
+    builder.Services.AddSingleton(serviceBusClient);
+    sender = serviceBusClient.CreateSender(serviceBusQueue);
+
+    if (builder.Configuration["APP_MODE"] == "consumer")
+    {
+        builder.Services.AddSingleton(serviceBusClient.CreateProcessor(serviceBusQueue));
+        builder.Services.AddHostedService<CustomerEventConsumer>();
+    }
+}
+
 var connectionString = builder.Configuration.GetConnectionString("Postgres");
 NpgsqlDataSource? dataSource = string.IsNullOrWhiteSpace(connectionString)
     ? null
@@ -17,6 +47,12 @@ if (dataSource is not null)
 {
     await EnsureSchemaAsync(dataSource, app.Lifetime.ApplicationStopping);
 }
+
+app.Use(async (context, next) =>
+{
+    context.Response.Headers["X-Correlation-ID"] = Activity.Current?.TraceId.ToString() ?? context.TraceIdentifier;
+    await next();
+});
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
@@ -47,7 +83,8 @@ app.MapGet("/api/info", (IConfiguration configuration) => Results.Ok(new
 {
     name = "Bandhan QACoE",
     environment = configuration["APP_ENVIRONMENT"] ?? "local",
-    resourceGroup = configuration["APP_RESOURCE_GROUP"] ?? "local"
+    resourceGroup = configuration["APP_RESOURCE_GROUP"] ?? "local",
+    version = configuration["APP_VERSION"] ?? "local"
 }));
 
 app.MapGet("/api/notes", async () =>
@@ -99,6 +136,42 @@ app.MapPost("/api/notes", async (NoteRequest request) =>
         reader.GetString(1),
         reader.GetFieldValue<DateTime>(2).ToUniversalTime().ToString("o"));
     return Results.Created($"/api/notes/{note.Id}", note);
+});
+
+app.MapGet("/api/test/log", (ILogger<Program> logger) =>
+{
+    logger.LogInformation("Observability test log written for {Scenario}", "OBS-001");
+    return Results.Ok(new { traceId = Activity.Current?.TraceId.ToString() });
+});
+
+app.MapGet("/api/test/error", (ILogger<Program> logger) =>
+{
+    logger.LogError("Observability test error raised for {Scenario}", "OBS-005");
+    throw new InvalidOperationException("Simulated failure for observability testing.");
+});
+
+app.MapGet("/api/test/slow", async (int? ms) =>
+{
+    var delay = Math.Clamp(ms ?? 3000, 0, 10000);
+    await Task.Delay(delay);
+    return Results.Ok(new { delayMs = delay, traceId = Activity.Current?.TraceId.ToString() });
+});
+
+app.MapPost("/api/events", async (CustomerEvent customerEvent, ILogger<Program> logger) =>
+{
+    if (sender is null)
+    {
+        return Results.Json(new { error = "Service Bus is not configured." }, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    var message = new ServiceBusMessage(BinaryData.FromObjectAsJson(customerEvent))
+    {
+        ContentType = "application/json",
+        MessageId = Guid.NewGuid().ToString()
+    };
+    await sender.SendMessageAsync(message);
+    logger.LogInformation("Published customer event {MessageId} for {CustomerId}", message.MessageId, customerEvent.CustomerId);
+    return Results.Accepted(value: new { messageId = message.MessageId, traceId = Activity.Current?.TraceId.ToString() });
 });
 
 app.Run();
