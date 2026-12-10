@@ -13,9 +13,9 @@ Storage and registry names cannot contain a hyphen. If a name is already taken, 
 
 ## How a change reaches the cluster
 
-- **Infrastructure** (`infra/**`): the infra pipeline plans, waits for approval, then applies. Terraform creates AKS, the Flux extension, and the Flux configuration that watches this repository.
+- **Infrastructure** (`infra/**`): the `infra` workflow plans, waits for approval, then applies. Terraform creates AKS, the Flux extension, and the Flux configuration that watches this repository.
 - **Platform add-ons** (`gitops/infrastructure`): Flux installs Traefik from its Helm repository in every environment.
-- **App** (`app/**`, `charts/**`): the app pipeline builds the image and packages chart `1.0.<build id>`. After the environment approval it pushes both to that environment's ACR. Flux sees the new chart within a minute and upgrades the release. The pipeline waits until `/api/info` reports the new version, then stores the `/health` result in the `evidence` container.
+- **App** (`app/**`, `charts/**`): the `app` workflow builds the image and packages chart `1.0.<run number>`. After the environment approval it pushes both to that environment's ACR. Flux sees the new chart within a minute and upgrades the release. The workflow waits until `/api/info` reports the new version, then stores the `/health` result in the `evidence` container.
 
 Flux reads `gitops/apps/<env>` from `main`. Environment-specific values (registry, Key Vault, Service Bus, identity client ID, Application Insights connection string) are substituted by the Flux configuration that Terraform creates. Nothing in git holds a secret.
 
@@ -42,7 +42,7 @@ Remove the patch to return to the newest version.
 | AKS nodes (kubelet) | Managed by AKS | AcrPull on the environment's ACR | Pulling the app image |
 | `BandhanQACoE-<ENV>-app` | User-assigned, federated to service account `bandhan-qacoe/bandhan-qacoe` | Key Vault Secrets User, Azure Service Bus Data Sender and Receiver on the queue, Monitoring Metrics Publisher on Application Insights | Postgres password from Key Vault, publishing and consuming events, sending telemetry |
 | `BandhanQACoE-<ENV>-flux` | User-assigned, federated to `flux-system/source-controller` | AcrPull on the environment's ACR | Pulling the Helm chart |
-| Pipeline app registration | Federated to the service connection | See below | Terraform, image and chart push, evidence upload |
+| `BandhanQACoE-github` app registration | Federated to GitHub Actions in this repository | See below | Terraform, image and chart push, evidence upload |
 
 Workload identity federation works only with user-assigned identities, so the app and Flux each have one. Everything else uses system identities. Key Vault, Service Bus, and Application Insights have local keys turned off, so access is only through these roles.
 
@@ -53,13 +53,50 @@ AKS uses Entra ID with Azure RBAC, and local accounts are disabled. To use `kube
 1. Use a pay-as-you-go subscription where you can grant access.
 2. Register `Microsoft.ContainerService`, `Microsoft.ContainerRegistry`, `Microsoft.KeyVault`, `Microsoft.Network`, `Microsoft.Storage`, `Microsoft.Compute`, `Microsoft.ManagedIdentity`, `Microsoft.KubernetesConfiguration`, `Microsoft.ServiceBus`, `Microsoft.OperationalInsights`, `Microsoft.Insights`, `Microsoft.Monitor`, and `Microsoft.AlertsManagement`.
 3. In Central India, confirm quota for 2 vCPUs in the DSv5 family for each cluster you will leave running.
-4. In Azure DevOps, use the free plan: Repos, Boards, Pipelines, and one Microsoft-hosted job.
-5. Create an app registration and a federated credential for each pipeline. Grant that app `Contributor` and `User Access Administrator` on the subscription; Terraform needs the second to create the role assignments above. After bootstrap, also grant `Storage Blob Data Contributor` on each storage account the pipeline will use. `Contributor` already allows pushing to ACR and reading logs and metrics for the validation pipeline.
-6. Create service connection `BandhanQACoE` (Azure Resource Manager, workload identity federation, subscription scope).
-7. Create environments `BandhanQACoE-DEV`, `BandhanQACoE-QA`, `BandhanQACoE-PROD`, and `BandhanQACoE-DESTROY`. Qa needs one reviewer. Prod and destroy need two, and the person who queued the run cannot approve.
-8. Create the four pipelines from `azure-pipelines/infra.yml`, `azure-pipelines/app-deploy.yml`, `azure-pipelines/obs-validation.yml`, and `azure-pipelines/infra-destroy.yml`. Allow YAML from this repository only.
-9. On `main`, require a pull request, and require the infra plan for changes under `infra/**`. Changes under `gitops/**` reach every environment as soon as they merge, so review them like infrastructure.
-10. Set `alert_emails` in each environment's `terraform.tfvars` to the on-call addresses and the Teams channel's email address (in Teams: channel, Get email address).
+4. Set `alert_emails` in each environment's `terraform.tfvars` to the on-call addresses and the Teams channel's email address (in Teams: channel, Get email address).
+
+## GitHub Actions setup
+
+The workflows sign in to Azure with OpenID Connect, so no client secret is stored in GitHub.
+
+1. Create the app registration and its federated credentials. Each credential trusts one kind of job: pull request plans, manual runs from `main` without an environment, and jobs that run in an environment.
+
+   ```bash
+   repo="mayur240781/SSRS"
+   subscription_id="$(az account show --query id -o tsv)"
+   app_id="$(az ad app create --display-name BandhanQACoE-github --query appId -o tsv)"
+   az ad sp create --id "$app_id"
+   for subject in pull_request ref:refs/heads/main environment:dev environment:qa environment:prod environment:destroy; do
+     az ad app federated-credential create --id "$app_id" --parameters "{
+       \"name\": \"github-${subject//[:\/]/-}\",
+       \"issuer\": \"https://token.actions.githubusercontent.com\",
+       \"subject\": \"repo:${repo}:${subject}\",
+       \"audiences\": [\"api://AzureADTokenExchange\"]
+     }"
+   done
+   az role assignment create --assignee "$app_id" --role Contributor --scope "/subscriptions/${subscription_id}"
+   az role assignment create --assignee "$app_id" --role "User Access Administrator" --scope "/subscriptions/${subscription_id}"
+   echo "AZURE_CLIENT_ID=${app_id}  AZURE_TENANT_ID=$(az account show --query tenantId -o tsv)  AZURE_SUBSCRIPTION_ID=${subscription_id}"
+   ```
+
+   Terraform needs `User Access Administrator` to create the role assignments above. `Contributor` already allows pushing to ACR and reading logs and metrics for the validation workflow.
+2. In GitHub, open Settings, Secrets and variables, Actions, and add repository secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID` with the values printed above.
+3. In Settings, Environments, create `dev`, `qa`, `prod`, and `destroy`. Add required reviewers to `qa`, `prod`, and `destroy`, and turn on "Prevent self-review" for `prod` and `destroy`. GitHub needs only one of the listed reviewers to approve. Under Deployment branches, allow only `main`.
+4. In Settings, Actions, General, allow GitHub Actions and keep "Require approval for all outside collaborators" for fork pull requests.
+5. In Settings, Branches (or Rules), protect `main`: require a pull request, and require the `plan` status check. Changes under `gitops/**` reach every environment as soon as they merge, so review them like infrastructure.
+6. After you bootstrap an environment (next section), let the workflows read and write its state and evidence:
+
+   ```bash
+   az role assignment create --assignee "$app_id" --role "Storage Blob Data Contributor" \
+     --scope "$(az storage account show -n bandhanqacoedevst --query id -o tsv)"
+   ```
+
+| Workflow | Runs on | What it does |
+|---|---|---|
+| `infra` | Pull request under `infra/**` (dev plan); manual run with environment and `plan` or `apply` | `terraform fmt`, `validate`, and `plan`. `apply` runs the saved plan after the environment approval, from `main` only. |
+| `app` | Pull request (build only); push to `main` (releases to dev); manual run (choose the environment) | Builds the image and chart, then after approval pushes both to ACR and waits for Flux. |
+| `obs-validation` | Manual | Runs OBS-001 to OBS-012 and uploads the evidence. |
+| `destroy` | Manual, with a typed confirmation | Destroys one environment, or all three. |
 
 ## Bootstrap one environment
 
@@ -75,15 +112,15 @@ terraform init -migrate-state -force-copy -backend-config=backend.hcl
 
 The storage account does not exist yet, so the first apply keeps state on your machine through the temporary `override.tf` (git ignores it). After you remove it, the last command moves that state into container `tfstate`, blob `bootstrap.tfstate`.
 
-## Infra pipeline
+## Infra workflow
 
-`BandhanQACoE-infra` plans on a pull request. On `main`, choose `action = apply`. The release stage applies the saved plan after the environment approval.
+`infra` plans dev on a pull request. To change an environment, open Actions, `infra`, Run workflow on `main`, and choose the environment and `apply`. The `apply` job waits for the environment approval, then applies the plan from the same run.
 
-After the first apply, Flux installs Traefik within a few minutes. Until the first app release, `gitops/apps/<env>` reports that no chart exists in ACR; that clears when the app pipeline pushes one.
+After the first apply, Flux installs Traefik within a few minutes. Until the first app release, `gitops/apps/<env>` reports that no chart exists in ACR; that clears when the `app` workflow pushes one.
 
-## App pipeline
+## App workflow
 
-`BandhanQACoE-app` builds the image and chart on every run, and on `main` releases them to the chosen environment after approval. The page and the API are the same image. Open `http://<traefik ip>`; the pipeline log prints the address. To find it yourself:
+`app` builds the image and chart on every run. A push to `main` releases to dev; for qa or prod, run it by hand and choose the environment. The page and the API are the same image. Open `http://<traefik ip>`; the workflow log prints the address. To find it yourself:
 
 ```bash
 az network public-ip list -g BandhanQACoE-DEV-nodes \
@@ -116,25 +153,29 @@ To keep costs low, Log Analytics keeps data for 30 days and stops ingesting afte
 | `POST /api/events` with `{"customerId":"c1","simulateFailure":false}` | Event published and consumed (OBS-010) |
 | `POST /api/events` with `"simulateFailure":true` | Consumer fails, retries, then dead-letters (OBS-011, OBS-012) |
 
-### Validation pipeline
+### Validation workflow
 
-Run `BandhanQACoE-obs-validation` by hand after an app release. It calls the endpoints above, waits up to 15 minutes for the data to arrive, and records PASS or FAIL for OBS-001 to OBS-012. The results table and the raw query output are uploaded to `evidence/observability/<env>/<run id>/` and published as a pipeline artifact.
+Run `obs-validation` by hand after an app release. It calls the endpoints above, waits up to 15 minutes for the data to arrive, and records PASS or FAIL for OBS-001 to OBS-012. The results table and the raw query output are uploaded to `evidence/observability/<env>/<run id>/` and attached to the run as an artifact. The run summary shows the results table.
 
 Two items need a person: attach the alert email and the Teams message to OBS-005, and capture the dead-letter reason (`MaxDeliveryCountExceeded`) from Service Bus Explorer for OBS-012.
 
 ## Destroy
 
-Run `BandhanQACoE-destroy` by hand. Set `confirm` to exactly one of:
+Run `destroy` by hand. Set `confirm` to exactly one of:
 
 - `destroy-BandhanQACoE-DEV`
 - `destroy-BandhanQACoE-QA`
 - `destroy-BandhanQACoE-PROD`
 - `destroy-BandhanQACoE-ALL`
 
-The pipeline prints a destroy plan, removes the cluster with Flux and everything it deployed, purges the soft-deleted Key Vault, and deletes that resource group, including its storage account, registry, and Log Analytics data. `all` removes prod, then qa, then dev.
+The workflow waits for the `destroy` environment approval, prints a destroy plan, removes the cluster with Flux and everything it deployed, purges the soft-deleted Key Vault, and deletes that resource group, including its storage account, registry, and Log Analytics data. `all` removes prod, then qa, then dev.
 
-A node keeps billing until this pipeline deletes its resource group.
+A node keeps billing until this workflow deletes its resource group.
 
 ## OpenAI
 
 Leave `enable_openai = false`. Set it to `true` in that environment's `terraform.tfvars` only for a session that calls the model. Tokens are billed when the model is called. Confirm `gpt-4o-mini` quota in Central India before that apply.
+
+## Azure DevOps (optional)
+
+`azure-pipelines/` has the same four pipelines for Azure DevOps and calls the same scripts in `scripts/`. To use it, create service connection `BandhanQACoE` (workload identity federation) for an app registration with the roles above, and environments `BandhanQACoE-DEV`, `BandhanQACoE-QA`, `BandhanQACoE-PROD`, and `BandhanQACoE-DESTROY`. Release each environment from one system only: chart versions come from each system's own run counter, and Flux always installs the highest version.

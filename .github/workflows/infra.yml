@@ -1,0 +1,91 @@
+name: infra
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - infra/**
+      - .github/workflows/infra.yml
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment
+        type: choice
+        options: [dev, qa, prod]
+        default: dev
+      action:
+        description: Action
+        type: choice
+        options: [plan, apply]
+        default: plan
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: infra-${{ inputs.environment || 'dev' }}
+  cancel-in-progress: false
+
+env:
+  TARGET_ENV: ${{ inputs.environment || 'dev' }}
+  ENV_DIR: infra/envs/${{ inputs.environment || 'dev' }}
+  TF_IN_AUTOMATION: "1"
+  ARM_USE_OIDC: "true"
+  ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+          terraform_wrapper: false
+      - name: terraform fmt
+        run: terraform fmt -check -recursive infra
+      - name: terraform plan
+        working-directory: ${{ env.ENV_DIR }}
+        run: |
+          terraform init -input=false -backend-config=backend.hcl
+          terraform validate
+          terraform plan -input=false -var-file=terraform.tfvars -out=tfplan
+          terraform show -no-color tfplan > tfplan.txt
+          {
+            echo "### Terraform plan: ${TARGET_ENV}"
+            echo '```'
+            grep -E '^(Plan:|No changes)' tfplan.txt || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      # The plan file contains sensitive values, so keep it only as long as an approval may take.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tfplan-${{ env.TARGET_ENV }}
+          path: |
+            ${{ env.ENV_DIR }}/tfplan
+            ${{ env.ENV_DIR }}/tfplan.txt
+          retention-days: 3
+
+  apply:
+    needs: plan
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'apply' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+          terraform_wrapper: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: tfplan-${{ env.TARGET_ENV }}
+          path: ${{ env.ENV_DIR }}
+      - name: terraform apply
+        working-directory: ${{ env.ENV_DIR }}
+        run: |
+          terraform init -input=false -backend-config=backend.hcl
+          terraform apply -input=false tfplan
