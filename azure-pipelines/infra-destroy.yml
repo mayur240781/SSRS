@@ -71,7 +71,7 @@ stages:
                     inlineScript: |
                       source $(Build.SourcesDirectory)/azure-pipelines/templates/azure-auth.sh
                       set -euo pipefail
-                      script="$(Build.SourcesDirectory)/azure-pipelines/scripts/destroy-env.sh"
+                      script="$(Build.SourcesDirectory)/scripts/destroy-env.sh"
                       chmod +x "$script"
                       if [ "${{ parameters.environment }}" = "all" ]; then
                         for environment in prod qa dev; do

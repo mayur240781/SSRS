@@ -2,7 +2,7 @@
 set -euo pipefail
 
 environment="${1:?environment is required}"
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 case "$environment" in
   dev)

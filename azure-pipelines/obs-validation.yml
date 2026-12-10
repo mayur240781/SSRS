@@ -31,7 +31,7 @@ jobs:
           azureSubscription: $(serviceConnection)
           scriptType: bash
           scriptLocation: scriptPath
-          scriptPath: azure-pipelines/scripts/obs-validation.sh
+          scriptPath: scripts/obs-validation.sh
           arguments: ${{ parameters.environment }}
         env:
           OUT_DIR: $(Build.ArtifactStagingDirectory)/obs-evidence

@@ -38,36 +38,12 @@ variables:
   - ${{ if eq(parameters.environment, 'dev') }}:
       - name: adoEnvironment
         value: BandhanQACoE-DEV
-      - name: resourceGroup
-        value: BandhanQACoE-DEV
-      - name: nodeResourceGroup
-        value: BandhanQACoE-DEV-nodes
-      - name: acrName
-        value: bandhanqacoedevacr
-      - name: storageAccount
-        value: bandhanqacoedevst
   - ${{ if eq(parameters.environment, 'qa') }}:
       - name: adoEnvironment
         value: BandhanQACoE-QA
-      - name: resourceGroup
-        value: BandhanQACoE-QA
-      - name: nodeResourceGroup
-        value: BandhanQACoE-QA-nodes
-      - name: acrName
-        value: bandhanqacoeqaacr
-      - name: storageAccount
-        value: bandhanqacoeqast
   - ${{ if eq(parameters.environment, 'prod') }}:
       - name: adoEnvironment
         value: BandhanQACoE-PROD
-      - name: resourceGroup
-        value: BandhanQACoE-PROD
-      - name: nodeResourceGroup
-        value: BandhanQACoE-PROD-nodes
-      - name: acrName
-        value: bandhanqacoeprodacr
-      - name: storageAccount
-        value: bandhanqacoeprodst
 
 stages:
   - stage: Build
@@ -118,54 +94,14 @@ stages:
                   artifact: chart
                 - bash: docker load -i $(Pipeline.Workspace)/image/image.tar
                   displayName: docker load
+                - checkout: self
                 - task: AzureCLI@2
                   displayName: Push image and chart, then wait for Flux
                   inputs:
                     azureSubscription: $(serviceConnection)
                     scriptType: bash
-                    scriptLocation: inlineScript
-                    inlineScript: |
-                      set -euo pipefail
-                      acr="$(acrName)"
-                      registry="${acr}.azurecr.io"
-                      tag="$(Build.BuildId)"
-
-                      # Push the image first: Flux installs the chart as soon as it appears.
-                      az acr login --name "$acr"
-                      docker tag "$(imageName):${tag}" "${registry}/$(imageName):${tag}"
-                      docker push "${registry}/$(imageName):${tag}"
-                      az acr login --name "$acr" --expose-token --query accessToken -o tsv \
-                        | helm registry login "$registry" --username 00000000-0000-0000-0000-000000000000 --password-stdin
-                      helm push "$(Pipeline.Workspace)/chart/bandhan-qacoe-1.0.${tag}.tgz" "oci://${registry}/helm"
-
-                      ip="$(az network public-ip list \
-                        --resource-group "$(nodeResourceGroup)" \
-                        --query "[?tags.\"k8s-azure-service\"=='traefik/traefik'].ipAddress | [0]" -o tsv)"
-                      if [ -z "$ip" ]; then
-                        echo "##vso[task.logissue type=error]No public IP found for the Traefik service in $(nodeResourceGroup)."
-                        exit 1
-                      fi
-                      echo "Waiting for Flux to roll out version ${tag} at http://${ip}"
-                      for attempt in $(seq 1 60); do
-                        version="$(curl -s -m 5 "http://${ip}/api/info" | jq -r '.version // empty' || true)"
-                        [ "$version" = "$tag" ] && break
-                        sleep 15
-                      done
-                      if [ "$version" != "$tag" ]; then
-                        echo "##vso[task.logissue type=error]Version ${tag} was not live after 15 minutes (found '${version}')."
-                        exit 1
-                      fi
-
-                      set +e
-                      curl -s -m 10 -w '\nHTTP %{http_code}\n' "http://${ip}/health" | tee "$(Pipeline.Workspace)/health.txt"
-                      curl -sf -m 10 -o /dev/null "http://${ip}/health"
-                      health_status=$?
-                      set -e
-                      az storage blob upload \
-                        --account-name "$(storageAccount)" \
-                        --container-name evidence \
-                        --name "health-${tag}.txt" \
-                        --file "$(Pipeline.Workspace)/health.txt" \
-                        --auth-mode login \
-                        --overwrite
-                      exit "$health_status"
+                    scriptLocation: scriptPath
+                    scriptPath: scripts/release-app.sh
+                    arguments: ${{ parameters.environment }} $(Build.BuildId) $(Pipeline.Workspace)/chart/bandhan-qacoe-1.0.$(Build.BuildId).tgz
+                  env:
+                    EVIDENCE_DIR: $(Pipeline.Workspace)
