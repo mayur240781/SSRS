@@ -87,6 +87,12 @@ stages:
           - checkout: self
           - bash: docker build -t $(imageName):$(Build.BuildId) -f app/Dockerfile app
             displayName: docker build
+          - bash: docker save -o $(Build.ArtifactStagingDirectory)/image.tar $(imageName):$(Build.BuildId)
+            displayName: docker save
+            condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+          - publish: $(Build.ArtifactStagingDirectory)/image.tar
+            artifact: image
+            condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
 
   - stage: Deploy
     displayName: Push and deploy
@@ -104,8 +110,10 @@ stages:
               steps:
                 - checkout: self
                 - template: templates/install-terraform.yml
-                - bash: docker build -t $(imageName):$(Build.BuildId) -f app/Dockerfile app
-                  displayName: docker build
+                - download: current
+                  artifact: image
+                - bash: docker load -i $(Pipeline.Workspace)/image/image.tar
+                  displayName: docker load
                 - task: AzureCLI@2
                   displayName: Push image and terraform apply
                   inputs:

@@ -28,12 +28,14 @@ Storage and registry names cannot contain a hyphen. If a name is already taken, 
 From `infra/bootstrap/dev` (use `qa` or `prod` when you are ready for that environment):
 
 ```bash
-terraform init -backend=false
+printf 'terraform {\n  backend "local" {}\n}\n' > override.tf
+terraform init
 terraform apply
+rm override.tf
 terraform init -migrate-state -force-copy -backend-config=backend.hcl
 ```
 
-The first command keeps state on the machine that creates the resource group and storage account. The third command moves that state into container `tfstate`, blob `bootstrap.tfstate`.
+The storage account does not exist yet, so the first apply keeps state on your machine through the temporary `override.tf` (git ignores it). After you remove it, the last command moves that state into container `tfstate`, blob `bootstrap.tfstate`.
 
 ## Infra pipeline
 

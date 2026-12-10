@@ -65,6 +65,12 @@ resource "kubernetes_deployment" "postgres" {
 
   spec {
     replicas = 1
+
+    # The data disk is ReadWriteOnce; a rolling update would start a second Postgres on the same files.
+    strategy {
+      type = "Recreate"
+    }
+
     selector {
       match_labels = {
         app = "postgres"
