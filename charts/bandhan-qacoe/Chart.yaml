@@ -1,0 +1,6 @@
+apiVersion: v2
+name: bandhan-qacoe
+description: Bandhan QACoE demo API, Service Bus consumer, and Postgres.
+type: application
+version: 1.0.0
+appVersion: "local"

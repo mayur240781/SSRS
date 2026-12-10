@@ -1,0 +1,74 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bandhan-qacoe-api
+  labels:
+    app: bandhan-qacoe-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: bandhan-qacoe-api
+  template:
+    metadata:
+      labels:
+        app: bandhan-qacoe-api
+        {{- include "bandhan-qacoe.podLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: bandhan-qacoe
+      containers:
+        - name: api
+          image: {{ include "bandhan-qacoe.image" . }}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          env:
+            - name: OTEL_SERVICE_NAME
+              value: bandhan-qacoe-api
+            {{- include "bandhan-qacoe.telemetryEnv" . | nindent 12 }}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secret
+                  key: POSTGRES_PASSWORD
+            - name: ConnectionStrings__Postgres
+              value: Host=postgres;Port=5432;Database={{ .Values.postgres.database }};Username={{ .Values.postgres.user }};Password=$(POSTGRES_PASSWORD)
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 12
+          {{- if .Values.keyVault.name }}
+          volumeMounts:
+            {{- include "bandhan-qacoe.secretVolumeMount" . | nindent 12 }}
+          {{- end }}
+      {{- if .Values.keyVault.name }}
+      volumes:
+        {{- include "bandhan-qacoe.secretVolume" . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bandhan-qacoe-api
+spec:
+  selector:
+    app: bandhan-qacoe-api
+  ports:
+    - port: 80
+      targetPort: 8080
