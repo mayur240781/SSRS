@@ -1,0 +1,70 @@
+name: destroy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment
+        type: choice
+        options: [dev, qa, prod, all]
+        default: dev
+      confirm:
+        description: "Type destroy-BandhanQACoE-<DEV|QA|PROD|ALL>"
+        type: string
+        required: true
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: destroy
+  cancel-in-progress: false
+
+jobs:
+  confirm:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check confirmation string
+        env:
+          TARGET: ${{ inputs.environment }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          expected="destroy-BandhanQACoE-${TARGET^^}"
+          if [ "$CONFIRM" != "$expected" ]; then
+            echo "Refusing to continue. Set confirm to ${expected}."
+            exit 1
+          fi
+          echo "Confirmed ${expected}."
+
+  destroy:
+    needs: confirm
+    if: vars.ENABLE_AZURE_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    environment: destroy
+    timeout-minutes: 90
+    env:
+      TF_IN_AUTOMATION: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+          terraform_wrapper: false
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: terraform destroy
+        env:
+          TARGET: ${{ inputs.environment }}
+          ARM_USE_CLI: "true"
+        run: |
+          if [ "$TARGET" = "all" ]; then
+            for environment in prod qa dev; do
+              scripts/destroy-env.sh "$environment"
+            done
+          else
+            scripts/destroy-env.sh "$TARGET"
+          fi

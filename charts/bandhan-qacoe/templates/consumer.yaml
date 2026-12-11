@@ -1,0 +1,45 @@
+{{- if .Values.serviceBus.namespace }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bandhan-qacoe-consumer
+  labels:
+    app: bandhan-qacoe-consumer
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: bandhan-qacoe-consumer
+  template:
+    metadata:
+      labels:
+        app: bandhan-qacoe-consumer
+        {{- include "bandhan-qacoe.podLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: bandhan-qacoe
+      containers:
+        - name: consumer
+          image: {{ include "bandhan-qacoe.image" . }}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          env:
+            - name: APP_MODE
+              value: consumer
+            - name: OTEL_SERVICE_NAME
+              value: bandhan-qacoe-consumer
+            {{- include "bandhan-qacoe.telemetryEnv" . | nindent 12 }}
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 15
+{{- end }}

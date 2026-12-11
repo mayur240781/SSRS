@@ -1,0 +1,53 @@
+# ${...} values are substituted by the Flux configuration that Terraform creates for each environment.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: bandhan-qacoe
+  namespace: flux-system
+spec:
+  type: oci
+  provider: azure
+  interval: 1m
+  url: oci://${ACR_LOGIN_SERVER}/helm
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: bandhan-qacoe
+  namespace: flux-system
+spec:
+  interval: 1m
+  releaseName: bandhan-qacoe
+  targetNamespace: bandhan-qacoe
+  install:
+    createNamespace: true
+    remediation:
+      retries: 3
+  upgrade:
+    remediation:
+      retries: 3
+      remediateLastFailure: true
+  chart:
+    spec:
+      chart: bandhan-qacoe
+      # The app pipeline pushes 1.0.<build id> after approval; Flux installs the newest one.
+      version: ">=1.0.0"
+      interval: 1m
+      sourceRef:
+        kind: HelmRepository
+        name: bandhan-qacoe
+  values:
+    environment: "${ENV_LABEL}"
+    resourceGroup: "${RESOURCE_GROUP}"
+    image:
+      repository: "${ACR_LOGIN_SERVER}/bandhan-qacoe-api"
+    workloadIdentity:
+      clientId: "${APP_CLIENT_ID}"
+      tenantId: "${TENANT_ID}"
+    keyVault:
+      name: "${KEY_VAULT_NAME}"
+    serviceBus:
+      namespace: "${SERVICE_BUS_FQDN}"
+      queue: "${SERVICE_BUS_QUEUE}"
+    appInsights:
+      connectionString: "${APPINSIGHTS_CONNECTION_STRING}"

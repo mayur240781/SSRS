@@ -1,0 +1,16 @@
+environment         = "qa"
+environment_label   = "QA"
+location            = "centralindia"
+resource_group_name = "BandhanQACoE-QA"
+name                = "BandhanQACoE-QA"
+dns_prefix          = "bandhanqacoe-qa"
+node_resource_group = "BandhanQACoE-QA-nodes"
+acr_name            = "bandhanqacoeqaacr"
+address_space       = "10.20.0.0/16"
+subnet_prefix       = "10.20.0.0/22"
+service_cidr        = "10.21.0.0/16"
+dns_service_ip      = "10.21.0.10"
+vm_size             = "Standard_D2s_v5"
+node_count          = 1
+enable_openai       = false
+alert_emails        = []

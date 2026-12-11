@@ -1,0 +1,82 @@
+name: BandhanQACoE-destroy
+
+trigger: none
+pr: none
+
+parameters:
+  - name: environment
+    displayName: Environment
+    type: string
+    default: dev
+    values:
+      - dev
+      - qa
+      - prod
+      - all
+  - name: confirm
+    displayName: Confirmation
+    type: string
+    default: ""
+
+variables:
+  - name: serviceConnection
+    value: BandhanQACoE
+
+stages:
+  - stage: Confirm
+    displayName: Confirm
+    jobs:
+      - job: Check
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - bash: |
+              set -euo pipefail
+              case "${{ parameters.environment }}" in
+                dev) expected="destroy-BandhanQACoE-DEV" ;;
+                qa) expected="destroy-BandhanQACoE-QA" ;;
+                prod) expected="destroy-BandhanQACoE-PROD" ;;
+                all) expected="destroy-BandhanQACoE-ALL" ;;
+                *) echo "Unknown environment"; exit 1 ;;
+              esac
+              if [ "${{ parameters.confirm }}" != "$expected" ]; then
+                echo "Refusing to continue. Set confirm to ${expected}."
+                exit 1
+              fi
+              echo "Confirmed ${expected}."
+            displayName: Check confirmation string
+
+  - stage: Destroy
+    displayName: Destroy
+    dependsOn: Confirm
+    jobs:
+      - deployment: Remove
+        pool:
+          vmImage: ubuntu-latest
+        environment: BandhanQACoE-DESTROY
+        timeoutInMinutes: 90
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - template: templates/install-terraform.yml
+                - task: AzureCLI@2
+                  displayName: terraform destroy
+                  inputs:
+                    azureSubscription: $(serviceConnection)
+                    scriptType: bash
+                    addSpnToEnvironment: true
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      source $(Build.SourcesDirectory)/azure-pipelines/templates/azure-auth.sh
+                      set -euo pipefail
+                      script="$(Build.SourcesDirectory)/scripts/destroy-env.sh"
+                      chmod +x "$script"
+                      if [ "${{ parameters.environment }}" = "all" ]; then
+                        for environment in prod qa dev; do
+                          "$script" "$environment"
+                        done
+                      else
+                        "$script" "${{ parameters.environment }}"
+                      fi

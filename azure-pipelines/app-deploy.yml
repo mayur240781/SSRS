@@ -1,0 +1,107 @@
+name: BandhanQACoE-app
+
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - app/**
+      - charts/**
+      - azure-pipelines/app-deploy.yml
+
+pr:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - app/**
+      - charts/**
+      - azure-pipelines/app-deploy.yml
+
+parameters:
+  - name: environment
+    displayName: Environment
+    type: string
+    default: dev
+    values:
+      - dev
+      - qa
+      - prod
+
+variables:
+  - name: serviceConnection
+    value: BandhanQACoE
+  - name: imageName
+    value: bandhan-qacoe-api
+  - ${{ if eq(parameters.environment, 'dev') }}:
+      - name: adoEnvironment
+        value: BandhanQACoE-DEV
+  - ${{ if eq(parameters.environment, 'qa') }}:
+      - name: adoEnvironment
+        value: BandhanQACoE-QA
+  - ${{ if eq(parameters.environment, 'prod') }}:
+      - name: adoEnvironment
+        value: BandhanQACoE-PROD
+
+stages:
+  - stage: Build
+    displayName: Build image and chart
+    jobs:
+      - job: Package
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+          - bash: docker build -t $(imageName):$(Build.BuildId) -f app/Dockerfile app
+            displayName: docker build
+          - bash: |
+              set -euo pipefail
+              helm lint charts/bandhan-qacoe
+              helm package charts/bandhan-qacoe \
+                --version "1.0.$(Build.BuildId)" \
+                --app-version "$(Build.BuildId)" \
+                -d $(Build.ArtifactStagingDirectory)/chart
+            displayName: helm lint and package
+          - bash: docker save -o $(Build.ArtifactStagingDirectory)/image.tar $(imageName):$(Build.BuildId)
+            displayName: docker save
+            condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+          - publish: $(Build.ArtifactStagingDirectory)/image.tar
+            artifact: image
+            condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+          - publish: $(Build.ArtifactStagingDirectory)/chart
+            artifact: chart
+            condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+
+  - stage: Release
+    displayName: Push to ACR
+    dependsOn: Build
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: Release
+        pool:
+          vmImage: ubuntu-latest
+        environment: ${{ variables.adoEnvironment }}
+        timeoutInMinutes: 30
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: current
+                  artifact: image
+                - download: current
+                  artifact: chart
+                - bash: docker load -i $(Pipeline.Workspace)/image/image.tar
+                  displayName: docker load
+                - checkout: self
+                - task: AzureCLI@2
+                  displayName: Push image and chart, then wait for Flux
+                  inputs:
+                    azureSubscription: $(serviceConnection)
+                    scriptType: bash
+                    scriptLocation: scriptPath
+                    scriptPath: scripts/release-app.sh
+                    arguments: ${{ parameters.environment }} $(Build.BuildId) $(Pipeline.Workspace)/chart/bandhan-qacoe-1.0.$(Build.BuildId).tgz
+                  env:
+                    EVIDENCE_DIR: $(Pipeline.Workspace)

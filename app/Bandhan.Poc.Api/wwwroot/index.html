@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Demo console - Bandhan QACoE</title>
+  <link rel="stylesheet" href="site.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="bar-inner">
+      <strong>Bandhan QACoE</strong>
+      <span id="env-pill" class="pill">…</span>
+    </div>
+  </header>
+  <main>
+    <h1>Demo console</h1>
+    <p id="subtitle" class="lede">Sandbox for the QA centre of excellence</p>
+    <section class="status-grid">
+      <article class="card">
+        <h2>API</h2>
+        <p id="api-state" class="state">…</p>
+        <p id="api-detail" class="detail">Checking the process</p>
+      </article>
+      <article class="card">
+        <h2>Database</h2>
+        <p id="db-state" class="state">…</p>
+        <p id="db-detail" class="detail">Checking Postgres</p>
+      </article>
+    </section>
+    <section class="card notes">
+      <h2>Notes</h2>
+      <ul id="notes"></ul>
+      <form id="note-form">
+        <input id="note-text" name="text" type="text" maxlength="200" placeholder="Add a note" required>
+        <button type="submit">Add note</button>
+      </form>
+      <p id="form-error" class="error" hidden></p>
+    </section>
+    <p id="footer" class="footer"></p>
+  </main>
+  <script src="site.js"></script>
+</body>
+</html>

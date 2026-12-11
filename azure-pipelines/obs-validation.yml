@@ -1,0 +1,41 @@
+name: BandhanQACoE-obs-validation
+
+trigger: none
+pr: none
+
+parameters:
+  - name: environment
+    displayName: Environment
+    type: string
+    default: dev
+    values:
+      - dev
+      - qa
+      - prod
+
+variables:
+  - name: serviceConnection
+    value: BandhanQACoE
+
+jobs:
+  - job: Validate
+    displayName: OBS-001 to OBS-012
+    pool:
+      vmImage: ubuntu-latest
+    timeoutInMinutes: 45
+    steps:
+      - checkout: self
+      - task: AzureCLI@2
+        displayName: Run observability tests
+        inputs:
+          azureSubscription: $(serviceConnection)
+          scriptType: bash
+          scriptLocation: scriptPath
+          scriptPath: scripts/obs-validation.sh
+          arguments: ${{ parameters.environment }}
+        env:
+          OUT_DIR: $(Build.ArtifactStagingDirectory)/obs-evidence
+          BUILD_ID: $(Build.BuildId)
+      - publish: $(Build.ArtifactStagingDirectory)/obs-evidence
+        artifact: obs-evidence
+        condition: always()
