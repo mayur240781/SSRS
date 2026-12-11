@@ -65,7 +65,7 @@ variable "alert_emails" {
 
 variable "gitops_repository_url" {
   type    = string
-  default = "https://github.com/mayur240781/Bandhan-QACoE"
+  default = "https://github.com/akshay-patil8/bandhanbank-qacoe"
 }
 
 variable "gitops_branch" {

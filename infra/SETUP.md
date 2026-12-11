@@ -62,7 +62,7 @@ The workflows sign in to Azure with OpenID Connect, so no client secret is store
 1. Create the app registration and its federated credentials. From a machine where you are signed in with `az` (needs permission to create app registrations and assign roles):
 
    ```bash
-   ./scripts/setup-github-oidc.sh mayur240781/Bandhan-QACoE
+   ./scripts/setup-github-oidc.sh akshay-patil8/bandhanbank-qacoe
    ```
 
    That creates app registration `BandhanQACoE-github`, six federated credentials (pull requests, `main`, and the `dev`, `qa`, `prod`, and `destroy` environments), and assigns Contributor plus User Access Administrator on the subscription. The script prints the three secret values. Terraform needs User Access Administrator to create the managed-identity role assignments. Contributor already allows pushing to ACR and reading logs and metrics for the validation workflow.

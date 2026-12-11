@@ -3,7 +3,7 @@
 # Run this on a machine where you are signed in with az (Contributor + Application Administrator).
 set -euo pipefail
 
-repo="${1:-mayur240781/Bandhan-QACoE}"
+repo="${1:-akshay-patil8/bandhanbank-qacoe}"
 app_name="${2:-BandhanQACoE-github}"
 
 subscription_id="$(az account show --query id -o tsv)"
