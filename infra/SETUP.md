@@ -59,27 +59,13 @@ AKS uses Entra ID with Azure RBAC, and local accounts are disabled. To use `kube
 
 The workflows sign in to Azure with OpenID Connect, so no client secret is stored in GitHub.
 
-1. Create the app registration and its federated credentials. Each credential trusts one kind of job: pull request plans, manual runs from `main` without an environment, and jobs that run in an environment.
+1. Create the app registration and its federated credentials. From a machine where you are signed in with `az` (needs permission to create app registrations and assign roles):
 
    ```bash
-   repo="mayur240781/SSRS"
-   subscription_id="$(az account show --query id -o tsv)"
-   app_id="$(az ad app create --display-name BandhanQACoE-github --query appId -o tsv)"
-   az ad sp create --id "$app_id"
-   for subject in pull_request ref:refs/heads/main environment:dev environment:qa environment:prod environment:destroy; do
-     az ad app federated-credential create --id "$app_id" --parameters "{
-       \"name\": \"github-${subject//[:\/]/-}\",
-       \"issuer\": \"https://token.actions.githubusercontent.com\",
-       \"subject\": \"repo:${repo}:${subject}\",
-       \"audiences\": [\"api://AzureADTokenExchange\"]
-     }"
-   done
-   az role assignment create --assignee "$app_id" --role Contributor --scope "/subscriptions/${subscription_id}"
-   az role assignment create --assignee "$app_id" --role "User Access Administrator" --scope "/subscriptions/${subscription_id}"
-   echo "AZURE_CLIENT_ID=${app_id}  AZURE_TENANT_ID=$(az account show --query tenantId -o tsv)  AZURE_SUBSCRIPTION_ID=${subscription_id}"
+   ./scripts/setup-github-oidc.sh mayur240781/Bandhan-QACoE
    ```
 
-   Terraform needs `User Access Administrator` to create the role assignments above. `Contributor` already allows pushing to ACR and reading logs and metrics for the validation workflow.
+   That creates app registration `BandhanQACoE-github`, six federated credentials (pull requests, `main`, and the `dev`, `qa`, `prod`, and `destroy` environments), and assigns Contributor plus User Access Administrator on the subscription. The script prints the three secret values. Terraform needs User Access Administrator to create the managed-identity role assignments. Contributor already allows pushing to ACR and reading logs and metrics for the validation workflow.
 2. In GitHub, open Settings, Secrets and variables, Actions, and add repository secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID` with the values printed above.
 3. In Settings, Environments, create `dev`, `qa`, `prod`, and `destroy`. Add required reviewers to `qa`, `prod`, and `destroy`, and turn on "Prevent self-review" for `prod` and `destroy`. GitHub needs only one of the listed reviewers to approve. Under Deployment branches, allow only `main`.
 4. In Settings, Actions, General, allow GitHub Actions and keep "Require approval for all outside collaborators" for fork pull requests.
