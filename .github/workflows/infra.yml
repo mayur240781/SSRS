@@ -37,7 +37,8 @@ env:
   ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
 jobs:
-  plan:
+  # Always runs: format check only. Azure plan/apply stay off until ENABLE_AZURE_DEPLOY is set.
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -47,6 +48,23 @@ jobs:
           terraform_wrapper: false
       - name: terraform fmt
         run: terraform fmt -check -recursive infra
+      - name: Azure deploy not enabled yet
+        if: vars.ENABLE_AZURE_DEPLOY != 'true'
+        run: |
+          echo "Skipping terraform plan/apply."
+          echo "Create resources from Cloud Shell with your user login first (see infra/SETUP.md)."
+          echo "When the Entra app and GitHub secrets are ready, set repository variable ENABLE_AZURE_DEPLOY=true."
+
+  plan:
+    needs: check
+    if: vars.ENABLE_AZURE_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+          terraform_wrapper: false
       - name: terraform plan
         working-directory: ${{ env.ENV_DIR }}
         run: |
@@ -60,7 +78,6 @@ jobs:
             grep -E '^(Plan:|No changes)' tfplan.txt || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-      # The plan file contains sensitive values, so keep it only as long as an approval may take.
       - uses: actions/upload-artifact@v4
         with:
           name: tfplan-${{ env.TARGET_ENV }}
@@ -71,7 +88,11 @@ jobs:
 
   apply:
     needs: plan
-    if: github.event_name == 'workflow_dispatch' && inputs.action == 'apply' && github.ref == 'refs/heads/main'
+    if: >-
+      vars.ENABLE_AZURE_DEPLOY == 'true' &&
+      github.event_name == 'workflow_dispatch' &&
+      inputs.action == 'apply' &&
+      github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
     steps:

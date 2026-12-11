@@ -55,9 +55,33 @@ AKS uses Entra ID with Azure RBAC, and local accounts are disabled. To use `kube
 3. In Central India, confirm quota for 2 vCPUs in the DSv5 family for each cluster you will leave running.
 4. Set `alert_emails` in each environment's `terraform.tfvars` to the on-call addresses and the Teams channel's email address (in Teams: channel, Get email address).
 
+## Create resources first (your user login, no app registration)
+
+You can build the whole environment from Cloud Shell or a laptop before GitHub Actions is wired up. Your `az login` is enough; skip the Entra app and `AZURE_CLIENT_ID` until you want automated deploys.
+
+```bash
+az account set --subscription ec8baed6-70d3-49d0-8917-5523de70e65b
+git clone https://github.com/akshay-patil8/bandhanbank-qacoe.git
+cd bandhanbank-qacoe
+# optional: set alert_emails in infra/envs/dev/terraform.tfvars
+
+cd infra/bootstrap/dev
+printf 'terraform {\n  backend "local" {}\n}\n' > override.tf
+terraform init
+terraform apply
+rm override.tf
+terraform init -migrate-state -force-copy -backend-config=backend.hcl
+
+cd ../../envs/dev
+terraform init -backend-config=backend.hcl
+terraform apply -var-file=terraform.tfvars
+```
+
+Until repository variable `ENABLE_AZURE_DEPLOY` is set to `true`, GitHub Actions only builds and checks format. It will not call `azure/login`, so missing secrets do not fail the run.
+
 ## GitHub Actions setup
 
-The workflows sign in to Azure with OpenID Connect, so no client secret is stored in GitHub.
+The workflows sign in to Azure with OpenID Connect, so no client secret is stored in GitHub. After the three secrets and the Entra app exist, set repository variable **`ENABLE_AZURE_DEPLOY`** = `true` (Settings → Secrets and variables → Actions → Variables).
 
 1. Create the app registration and its federated credentials. From a machine where you are signed in with `az` (needs permission to create app registrations and assign roles):
 

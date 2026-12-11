@@ -16,6 +16,7 @@ permissions:
 jobs:
   validate:
     name: OBS-001 to OBS-012
+    if: vars.ENABLE_AZURE_DEPLOY == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

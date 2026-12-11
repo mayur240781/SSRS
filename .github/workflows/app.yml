@@ -51,9 +51,13 @@ jobs:
           path: dist/
           retention-days: 3
 
+  # Needs AZURE_CLIENT_ID (Entra app for OIDC). Skip until that secret exists; create Azure resources locally first.
   release:
     needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: >-
+      github.event_name != 'pull_request' &&
+      github.ref == 'refs/heads/main' &&
+      vars.ENABLE_AZURE_DEPLOY == 'true'
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment || 'dev' }}
     concurrency:
